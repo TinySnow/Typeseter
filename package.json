@@ -8,6 +8,9 @@
     "start": "vite",
     "deploy": "npm run build",
     "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run test:baseline && npm run test:compat && npm run test:web",
+    "test:web": "node --test tests/web.test.mjs",
+    "test:compat": "node --test tests/compat.test.mjs",
     "test:baseline": "node scripts/regression.mjs",
     "test:baseline:update": "node scripts/regression.mjs --update"
   },

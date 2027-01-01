@@ -2,7 +2,7 @@
  * 纯文本规则类型定义。
  */
 
-import { Option } from "../models/option";
+import type { Option } from "../models/option";
 
 type Paras = (string | null | undefined)[];
 
@@ -11,4 +11,4 @@ type Rule = {
   apply: (paras: Paras, opt: Option) => Paras;
 };
 
-export { Paras, Rule };
+export type { Paras, Rule };

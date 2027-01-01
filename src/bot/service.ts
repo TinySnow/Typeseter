@@ -10,7 +10,6 @@ import { typeset } from "../core/typeset";
 import { typesetMarkdown } from "../core/markdown-typeset";
 import { normalizeChunkLen, splitTelegramText } from "./text";
 import type {
-  BotMode,
   TelegramHandlerOpt,
   TelegramSendFn,
   TelegramTypesetReq,
@@ -18,39 +17,20 @@ import type {
 } from "./types";
 
 function typesetForTelegram(req: TelegramTypesetReq): TelegramTypesetRes {
-  const mode = normalizeMode(req.mode);
+  const usedMode = req.mode === "markdown" ? "markdown" : "plain";
+  const meta = req.meta;
   const input = req.text.trim();
-
-  if (!input) {
-    return {
-      ok: false,
-      error: "输入为空",
-      usedMode: mode,
-      meta: req.meta,
-    };
-  }
+  if (!input) return { ok: false, error: "输入为空", usedMode, meta };
 
   try {
-    const opt = normalizeOpt(req.opt);
-    const output =
-      mode === "markdown"
-        ? typesetMarkdown(input, opt, req.preview === true)
-        : typeset(input, opt);
-
-    return {
-      ok: true,
-      output,
-      usedMode: mode,
-      usedOpt: opt,
-      meta: req.meta,
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      error: toErrorMsg(error),
-      usedMode: mode,
-      meta: req.meta,
-    };
+    const usedOpt = normalizeOpt(req.opt);
+    const output = usedMode === "markdown"
+      ? typesetMarkdown(input, usedOpt, req.preview === true)
+      : typeset(input, usedOpt);
+    return { ok: true, output, usedMode, usedOpt, meta };
+  } catch (cause) {
+    const error = cause instanceof Error ? cause.message : "unknown error";
+    return { ok: false, error, usedMode, meta };
   }
 }
 
@@ -75,41 +55,16 @@ function createTelegramHandler(send: TelegramSendFn, opt?: TelegramHandlerOpt) {
   };
 }
 
-function normalizeMode(mode?: BotMode): BotMode {
-  return mode === "markdown" ? "markdown" : "plain";
-}
-
-/**
- * 归一化配置：
- * - 使用默认配置兜底；
- * - 仅做轻量校验，避免 bot 入参污染核心流程。
- */
+/** 保持历史校验范围，允许用 -1 选择自定义段落分隔符。 */
 function normalizeOpt(opt?: Partial<Option>): Option {
-  const next: Option = {
-    ...defaultSettings,
-    ...opt,
-  };
-
-  if (!Number.isFinite(next.lineGap)) {
+  const next = { ...defaultSettings, ...opt };
+  if (!Number.isFinite(next.lineGap) || next.lineGap < -1) {
     next.lineGap = defaultSettings.lineGap;
   }
-
-  if (next.lineGap < -1) {
-    next.lineGap = defaultSettings.lineGap;
-  }
-
   if (typeof next.customedLineBreaker !== "string") {
     next.customedLineBreaker = defaultSettings.customedLineBreaker;
   }
-
   return next;
-}
-
-function toErrorMsg(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return "unknown error";
 }
 
 export { typesetForTelegram, createTelegramHandler };

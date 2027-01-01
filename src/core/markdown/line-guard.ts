@@ -1,24 +1,68 @@
-/**
- * Markdown 按行保护判定器：
- * - 识别 fenced code、HTML 注释、表格分隔线；
- * - 返回保护原因供预览模式插入 KEEP 标记。
- */
+import { initGuard, type GuardState, type GuardReason } from "./shared";
 
-import type { GuardState, GuardReason } from "./shared";
+type MarkdownLine = { raw: string; reason: GuardReason | null };
+type BlockKind = "blank" | "protected" | "table" | "list" | "blockquote" | "standalone";
 
-/**
- * 按行判断 Markdown 内容是否需要保护
- * @param line 当前行
- * @param state 保护状态
- * @returns 保护原因，如果不需要保护则返回 null
- * @description 处理逻辑：
- * 1. 如果当前在代码块内，检查是否是代码块结束
- * 2. 如果当前在 HTML 注释内，检查是否是注释结束
- * 3. 检查是否是代码块开始
- * 4. 检查是否是 HTML 注释
- * 5. 检查是否是表格分隔线
- * 6. 如果都不是，返回 null
- */
+/** 同一次扫描记录保护原因和段落分隔。人工插入的空行不会改变围栏或注释状态。 */
+function prepareLines(lines: string[], autoBlank: boolean): MarkdownLine[] {
+  const result: MarkdownLine[] = [];
+  const guard = initGuard();
+  let previous: BlockKind = "blank";
+
+  for (const [index, raw] of lines.entries()) {
+    const reason = lineGuard(raw, guard);
+    if (autoBlank) {
+      const kind = blockKind(raw, reason, previous, lines[index + 1] ?? "");
+      const sameBlock = previous === kind && kind !== "standalone";
+      if (previous !== "blank" && kind !== "blank" && !sameBlock) {
+        result.push({ raw: "", reason: null });
+      }
+      previous = kind;
+    }
+    result.push({ raw, reason });
+  }
+  return result;
+}
+
+function blockKind(
+  line: string,
+  reason: GuardReason | null,
+  previous: BlockKind,
+  next: string
+): BlockKind {
+  if (!line.trim()) return "blank";
+  if (reason === "table-separator") return "table";
+  if (reason) return "protected";
+  if (line.includes("|") && (previous === "table" || isTableSep(next))) return "table";
+  if (isList(line)) return "list";
+  if (isBlockquote(line)) return "blockquote";
+  return "standalone";
+}
+
+// 段首缩进要兼容已有全角空格，结构规范化阶段只识别标准的半角缩进。
+function isHeading(line: string): boolean {
+  return /^[ \t]{0,3}　*#{1,6}(?:\s|$)/.test(line);
+}
+
+function isList(line: string): boolean {
+  return /^\s{0,3}(?:[-+*]|\d+[.)])\s+/.test(line);
+}
+
+function isBlockquote(line: string): boolean {
+  return /^\s{0,3}>/.test(line);
+}
+
+function isStructuralLine(line: string, previous = "", next = ""): boolean {
+  if (isList(line) || isBlockquote(line)) return true;
+  const trimmed = line.trim();
+  if (/^([*_\-])\s*\1\s*\1(?:\s*\1)*$/.test(trimmed)) return true;
+
+  // 判定缩进时还要保护无表头的连续表格行。
+  return trimmed.includes("|") && (
+    trimmed.startsWith("|") || isTableSep(trimmed) || previous.includes("|") || next.includes("|")
+  );
+}
+
 function lineGuard(line: string, state: GuardState): GuardReason | null {
   if (state.fence.inFence) {
     if (isFenceClose(line, state.fence.fenceChar, state.fence.fenceLen)) {
@@ -60,12 +104,6 @@ function lineGuard(line: string, state: GuardState): GuardReason | null {
   return null;
 }
 
-/**
- * 获取代码块开始标记
- * @param line 当前行
- * @returns 代码块开始标记的信息，包括字符和长度，如果不是代码块开始则返回 null
- * @description 匹配以至少 3 个反引号或波浪号开头的行
- */
 function getFenceOpen(line: string): { char: "`" | "~"; len: number } | null {
   const m = line.match(/^\s*([`~]{3,})/);
   if (!m) {
@@ -77,14 +115,6 @@ function getFenceOpen(line: string): { char: "`" | "~"; len: number } | null {
   return { char, len: token.length };
 }
 
-/**
- * 判断是否是代码块结束标记
- * @param line 当前行
- * @param char 代码块标记字符
- * @param len 代码块标记长度
- * @returns 如果是代码块结束标记，返回 true；否则返回 false
- * @description 检查行是否以至少指定长度的相同字符结束
- */
 function isFenceClose(line: string, char: "`" | "~" | "", len: number): boolean {
   if (!char || len <= 0) {
     return false;
@@ -94,12 +124,6 @@ function isFenceClose(line: string, char: "`" | "~" | "", len: number): boolean 
   return new RegExp(`^\\s*${escaped}{${len},}\\s*$`).test(line);
 }
 
-/**
- * 判断是否是表格分隔线
- * @param line 当前行
- * @returns 如果是表格分隔线，返回 true；否则返回 false
- * @description 检查行是否符合表格分隔线的格式
- */
 function isTableSep(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed.includes("|")) {
@@ -109,4 +133,4 @@ function isTableSep(line: string): boolean {
   return /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(trimmed);
 }
 
-export { lineGuard };
+export { lineGuard, prepareLines, isHeading, isStructuralLine };

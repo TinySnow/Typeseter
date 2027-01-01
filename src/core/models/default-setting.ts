@@ -4,22 +4,9 @@
  * - defaultSettings 作为最终合并配置用于运行时初始化。
  */
 
-import { Option } from "./option";
+import type { Option } from "./option";
 
-type MarkdownSettingKeys =
-  | "mdIndentParagraphs"
-  | "mdStyleSpacing"
-  | "mdAutoBlankLines"
-  | "mdTrimTrailingSpaces"
-  | "mdHeadingSpaceAfterHash"
-  | "mdHeadingSingleSpaceAfterHash"
-  | "mdBlankLineAroundHeadings"
-  | "mdListMarkerSpace"
-  | "mdBlankLineAroundFences"
-  | "mdBlankLineAroundLists"
-  | "mdEnsureSingleTrailingNewline"
-  | "mdCollapseBlankLines";
-
+type MarkdownSettingKeys = Extract<keyof Option, `md${string}`>;
 type PlainSettingKeys = Exclude<keyof Option, MarkdownSettingKeys>;
 
 const defaultPlainSettings: Pick<Option, PlainSettingKeys> = {

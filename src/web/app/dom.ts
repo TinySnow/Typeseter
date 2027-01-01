@@ -66,5 +66,5 @@ function mustGet<T extends HTMLElement>(id: string): T {
   return node as T;
 }
 
-export { initRefs, getModeRadios, findSettingCheckbox };
+export { initRefs, getModeRadios, findSettingCheckbox, mustGet };
 export type { Refs };

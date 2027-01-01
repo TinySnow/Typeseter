@@ -15,22 +15,8 @@ type Seg = {
   code: boolean;
 };
 
-const TOK_RE =
-  /!\[[^\]]*\]\((?:[^()\\]|\\.)*?\)|\[[^\]]*\]\((?:[^()\\]|\\.)*?\)|<https?:\/\/[^>\s]+>|https?:\/\/[^\s<>)\]]+/g;
 const LINK_TOK_RE = /^(!?\[)([^\]]*)(\]\((?:[^()\\]|\\.)*?\))$/;
 
-/**
- * 格式化 Markdown 行
- * @param line 要格式化的 Markdown 行
- * @param opt 排版选项
- * @param preview 是否为预览模式
- * @returns 格式化后的字符串
- * @description 处理过程：
- * 1. 检查行是否为空，如果为空则直接返回
- * 2. 调用 splitCode 函数将行拆分为代码段和非代码段
- * 3. 遍历所有段，如果是代码段则保持原样，否则调用 fmtNonCode 函数处理非代码段
- * 4. 最后返回处理后的字符串
- */
 function fmtMdLine(line: string, opt: Option, preview: boolean): string {
   if (!line) {
     return line;
@@ -112,13 +98,10 @@ function fmtNonCode(seg: string, opt: Option, preview: boolean): string {
   let out = "";
   let cur = 0;
 
-  TOK_RE.lastIndex = 0;
-  while (true) {
-    const m = TOK_RE.exec(seg);
-    if (!m) {
-      break;
-    }
-
+  const tokens =
+    /!\[[^\]]*\]\((?:[^()\\]|\\.)*?\)|\[[^\]]*\]\((?:[^()\\]|\\.)*?\)|<https?:\/\/[^>\s]+>|https?:\/\/[^\s<>)\]]+/g;
+  let m: RegExpExecArray | null;
+  while ((m = tokens.exec(seg)) !== null) {
     const token = m[0];
     const idx = m.index;
     out += fmtFrag(seg.slice(cur, idx), opt);
@@ -130,18 +113,6 @@ function fmtNonCode(seg: string, opt: Option, preview: boolean): string {
   return out;
 }
 
-/**
- * 处理链接、图片等标记
- * @param token 标记字符串
- * @param opt 排版选项
- * @param preview 是否为预览模式
- * @returns 处理后的字符串
- * @description 处理过程：
- * 1. 尝试匹配链接或图片格式
- * 2. 如果不是链接或图片，直接保持原样
- * 3. 如果是链接或图片，对标签部分进行处理
- * 4. 保持链接或图片的格式
- */
 function fmtTok(token: string, opt: Option, preview: boolean): string {
   const linkM = token.match(LINK_TOK_RE);
   if (!linkM) {
@@ -186,23 +157,13 @@ function fmtFrag(frag: string, opt: Option): string {
 }
 
 function applyMdStyleSpacing(text: string): string {
-  let out = text;
-  out = addBoldSpacing(out);
-  out = addItalicSpacing(out);
-  out = addUnderlineSpacing(out);
-  return out;
+  const bold = addDelimitedSpacing(text, "**", "**");
+  const italic = addDelimitedSpacing(bold, "*", "*");
+  return addDelimitedSpacing(italic, "<u>", "</u>");
 }
 
-function addBoldSpacing(text: string): string {
-  return addDelimitedSpacing(text, "**", "**");
-}
-
-function addItalicSpacing(text: string): string {
-  return addItalicDelimitedSpacing(text);
-}
-
-function addUnderlineSpacing(text: string): string {
-  return addDelimitedSpacing(text, "<u>", "</u>");
+function findDelimiter(text: string, delimiter: string, from: number): number {
+  return delimiter === "*" ? findSingleStar(text, from) : text.indexOf(delimiter, from);
 }
 
 function addDelimitedSpacing(text: string, open: string, close: string): string {
@@ -210,13 +171,13 @@ function addDelimitedSpacing(text: string, open: string, close: string): string 
   let cur = 0;
 
   while (cur < text.length) {
-    const openIdx = text.indexOf(open, cur);
+    const openIdx = findDelimiter(text, open, cur);
     if (openIdx < 0) {
       out += text.slice(cur);
       break;
     }
 
-    const closeIdx = text.indexOf(close, openIdx + open.length);
+    const closeIdx = findDelimiter(text, close, openIdx + open.length);
     if (closeIdx < 0) {
       out += text.slice(cur);
       break;
@@ -238,44 +199,6 @@ function addDelimitedSpacing(text: string, open: string, close: string): string 
     }
 
     cur = closeIdx + close.length;
-  }
-
-  return out;
-}
-
-function addItalicDelimitedSpacing(text: string): string {
-  let out = "";
-  let cur = 0;
-
-  while (cur < text.length) {
-    const openIdx = findSingleStar(text, cur);
-    if (openIdx < 0) {
-      out += text.slice(cur);
-      break;
-    }
-
-    const closeIdx = findSingleStar(text, openIdx + 1);
-    if (closeIdx < 0) {
-      out += text.slice(cur);
-      break;
-    }
-
-    out += text.slice(cur, openIdx);
-
-    const prev = openIdx > 0 ? text[openIdx - 1] : null;
-    const next = closeIdx + 1 < text.length ? text[closeIdx + 1] : null;
-
-    if (needsLeftSpace(prev, out)) {
-      out += " ";
-    }
-
-    out += text.slice(openIdx, closeIdx + 1);
-
-    if (needsRightSpace(next)) {
-      out += " ";
-    }
-
-    cur = closeIdx + 1;
   }
 
   return out;

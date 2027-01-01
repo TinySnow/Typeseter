@@ -27,6 +27,8 @@
 - 会话状态建议用 `src/bot/store.ts` 的 LRU+TTL 存储，避免 chat 状态无限增长。
 - 长消息建议启用 `src/bot/text.ts` 的自动分片，规避 Telegram 4096 字符限制。
 
+现有导入路径和默认配置保持兼容。详见 [Telegram 接入说明](docs/telegram-integration.md) 和 [重构记录](docs/refactoring.md)。
+
 ## 本地开发
 
 仓库已内置 npm 镜像（`.npmrc`）：`https://registry.npmmirror.com/`。
@@ -35,6 +37,19 @@
 npm install
 npm run dev
 ```
+
+## 验证
+
+```bash
+npm run typecheck
+npm test
+```
+
+- `npm run test:baseline` 对照纯文本与 Markdown 快照，并检查 Markdown 二次排版是否一致。
+- `npm run test:compat` 编译模拟的下游 TypeScript 项目，验证排版入口、Telegram 请求、发送、分片与缓存。无需联网或配置 Telegram 凭据。
+- `npm run test:web` 检查设置恢复、模式切换与控件禁用状态。
+
+只有确定要改变排版结果时才使用 `npm run test:baseline:update`，并检查两份快照的差异。
 
 ## 构建
 

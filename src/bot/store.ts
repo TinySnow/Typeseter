@@ -37,89 +37,74 @@ type TelegramChatCfg = {
 const DEF_MAX = 5000;
 const DEF_TTL = 30 * 24 * 60 * 60 * 1000;
 
+function positiveInteger(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : fallback;
+}
+
 function createLruTtlStore<T>(opt?: LruTtlStoreOpt): KvStore<T> {
-  const maxEntries = Number.isFinite(opt?.maxEntries) ? Math.max(1, Math.floor(opt!.maxEntries!)) : DEF_MAX;
-  const ttlMs = Number.isFinite(opt?.ttlMs) ? Math.max(1, Math.floor(opt!.ttlMs!)) : DEF_TTL;
+  const maxEntries = positiveInteger(opt?.maxEntries, DEF_MAX);
+  const ttlMs = positiveInteger(opt?.ttlMs, DEF_TTL);
   const now = opt?.now ?? Date.now;
   const map = new Map<string, StoreEntry<T>>();
 
-  function isExpired(item: StoreEntry<T>, ts: number): boolean {
-    return ts - item.ts > ttlMs;
-  }
+  // 所有时间戳的下界。删除或刷新旧条目可能让下界偏早，只会多触发一次检查。
+  let earliest = Infinity;
 
-  function trimOverflow() {
-    while (map.size > maxEntries) {
-      const key = map.keys().next().value as string | undefined;
-      if (!key) {
-        break;
-      }
-      map.delete(key);
-    }
+  function touch(key: string, value: T, ts: number) {
+    map.delete(key);
+    map.set(key, { value, ts });
+    earliest = Math.min(earliest, ts);
   }
 
   function get(key: string): T | undefined {
     const item = map.get(key);
-    if (!item) {
-      return undefined;
-    }
+    if (!item) return undefined;
 
     const ts = now();
-    if (isExpired(item, ts)) {
+    if (ts - item.ts > ttlMs) {
       map.delete(key);
       return undefined;
     }
 
-    // 访问即刷新 LRU + TTL 时间戳。
-    map.delete(key);
-    map.set(key, { value: item.value, ts });
+    touch(key, item.value, ts);
     return item.value;
   }
 
   function set(key: string, value: T): void {
-    const ts = now();
-    if (map.has(key)) {
-      map.delete(key);
-    }
-
-    map.set(key, { value, ts });
+    touch(key, value, now());
     sweep();
   }
 
-  function del(key: string): void {
-    map.delete(key);
-  }
-
-  function clear(): void {
-    map.clear();
-  }
-
   function sweep(): number {
+    const before = map.size;
     const ts = now();
-    let removed = 0;
-
-    for (const [key, item] of map) {
-      if (isExpired(item, ts)) {
-        map.delete(key);
-        removed += 1;
+    // 不要求注入的时钟单调递增，也不假定 LRU 顺序就是时间戳顺序。
+    if (ts - earliest > ttlMs) {
+      earliest = Infinity;
+      for (const [key, item] of map) {
+        if (ts - item.ts > ttlMs) map.delete(key);
+        else earliest = Math.min(earliest, item.ts);
       }
     }
 
-    const before = map.size;
-    trimOverflow();
-    return removed + (before - map.size);
-  }
-
-  function size(): number {
-    return map.size;
+    while (map.size > maxEntries) {
+      const oldest = map.keys().next();
+      if (oldest.done) break;
+      map.delete(oldest.value);
+    }
+    return before - map.size;
   }
 
   return {
     get,
     set,
-    delete: del,
-    clear,
+    delete(key) { map.delete(key); },
+    clear() {
+      map.clear();
+      earliest = Infinity;
+    },
     sweep,
-    size,
+    size: () => map.size,
   };
 }
 

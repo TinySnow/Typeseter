@@ -53,4 +53,4 @@ interface Option {
   mdCollapseBlankLines: boolean;
 }
 
-export { Option };
+export type { Option };

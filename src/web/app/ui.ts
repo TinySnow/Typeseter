@@ -5,18 +5,18 @@
  */
 
 import type { Option } from "../../core/models/option";
-import { findSettingCheckbox, getModeRadios } from "./dom";
-import type { Mode, BoolKey, ConfigProfile, SettingDef } from "./types";
+import { findSettingCheckbox, getModeRadios, mustGet } from "./dom";
+import { defs, mdOffKeys } from "./defs";
+import type { Mode, BoolKey, ConfigProfile } from "./types";
 import type { Refs } from "./dom";
 
-function renderCks(defs: ReadonlyArray<SettingDef>, cfg: Option, onCheck: (key: BoolKey, checked: boolean) => void) {
+function renderSettings(onCheck: (key: BoolKey, checked: boolean) => void) {
   for (const def of defs) {
     const boxWrap = mustGet<HTMLDivElement>(def.containerId);
     const label = document.createElement("label");
     const ck = document.createElement("input");
     ck.type = "checkbox";
     ck.dataset.key = def.key;
-    ck.checked = cfg[def.key];
 
     if (def.mdOnly) {
       label.dataset.mdOnly = "1";
@@ -49,48 +49,35 @@ function renderCks(defs: ReadonlyArray<SettingDef>, cfg: Option, onCheck: (key: 
   }
 }
 
-function syncCfgUi(defs: ReadonlyArray<SettingDef>, cfg: Option, refs: Refs) {
+function syncSettings(refs: Refs, cfg: Option, mode: Mode) {
   for (const def of defs) {
     const ck = findSettingCheckbox(def.key);
-    if (ck) {
-      ck.checked = cfg[def.key];
-    }
+    if (ck) ck.checked = cfg[def.key];
   }
 
   refs.lineGapSel.value = String(cfg.lineGap);
   refs.lineBrkInput.value = cfg.customedLineBreaker;
-  syncBrkInput(refs);
-}
 
-function syncModeRadios(mode: Mode) {
-  const radios = getModeRadios();
-  for (const radio of radios) {
+  for (const radio of getModeRadios()) {
     radio.checked = radio.value === mode;
   }
-}
 
-function syncModeUi(mode: Mode, refs: Refs, mdOffKeys: ReadonlyArray<BoolKey>) {
   const isMd = mode === "markdown";
-
-  for (const key of mdOffKeys) {
-    const ck = findSettingCheckbox(key);
-    if (ck) {
-      ck.disabled = isMd;
-    }
-  }
-
   syncMdOnly(isMd);
-
   refs.modePreviewRow.style.display = isMd ? "flex" : "none";
   refs.previewToggle.style.display = isMd ? "inline-flex" : "none";
+  syncAvailability(refs, cfg, mode);
+}
 
-  if (isMd) {
-    refs.lineGapSel.disabled = true;
-    refs.lineBrkInput.disabled = true;
-    return;
+/** 模式、保留空行和自定义间距共同决定控件是否可用。 */
+function syncAvailability(refs: Refs, cfg: Option, mode: Mode) {
+  const lockSpacing = mode === "markdown" || cfg.preserveBlankLines;
+  refs.lineGapSel.disabled = lockSpacing;
+  refs.lineBrkInput.disabled = lockSpacing || cfg.lineGap !== -1;
+  for (const key of mdOffKeys) {
+    const ck = findSettingCheckbox(key);
+    if (ck) ck.disabled = mode === "markdown" || (key === "deleteBlankLines" && cfg.preserveBlankLines);
   }
-
-  syncBrkInput(refs);
 }
 
 function syncMdOnly(enabled: boolean) {
@@ -101,24 +88,6 @@ function syncMdOnly(enabled: boolean) {
     if (ck) {
       ck.disabled = !enabled;
     }
-  }
-}
-
-function syncBrkInput(refs: Refs) {
-  const custom = Number(refs.lineGapSel.value) === -1;
-  refs.lineBrkInput.disabled = !custom;
-}
-
-function syncBrkInputByPreserve(refs: Refs, preserve: boolean) {
-  refs.lineGapSel.disabled = preserve;
-  if (preserve) {
-    refs.lineBrkInput.disabled = true;
-  } else {
-    syncBrkInput(refs);
-  }
-  const delCk = findSettingCheckbox("deleteBlankLines");
-  if (delCk) {
-    delCk.disabled = preserve;
   }
 }
 
@@ -148,18 +117,9 @@ function syncProfileUi(
     return;
   }
 
-  const targetId = selectedId && profiles.some((p) => p.id === selectedId) ? selectedId : profiles[0].id;
-  refs.profileSelect.value = targetId;
-  const target = profiles.find((p) => p.id === targetId) ?? profiles[0];
+  const target = profiles.find((profile) => profile.id === selectedId) ?? profiles[0];
+  refs.profileSelect.value = target.id;
   refs.profileMeta.textContent = `最近更新：${new Date(target.updatedAt).toLocaleString()}`;
-}
-
-function mustGet<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id);
-  if (!node) {
-    throw new Error(`Missing element: ${id}`);
-  }
-  return node as T;
 }
 
 function parseInlineHint(label: string): { main: string; hint: string } | null {
@@ -213,4 +173,4 @@ function showTooltip(anchor: HTMLElement, text: string) {
   }, 3000);
 }
 
-export { renderCks, syncCfgUi, syncModeRadios, syncModeUi, syncBrkInput, syncBrkInputByPreserve, syncProfileUi };
+export { renderSettings, syncSettings, syncAvailability, syncProfileUi };
